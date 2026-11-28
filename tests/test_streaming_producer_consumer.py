@@ -115,3 +115,20 @@ def test_generate_files_writes_partitioned_json_with_noise(tmp_path):
     ids = Counter(e["event_id"] for e in events)
     assert any(c > 1 for c in ids.values()) or len(events) < 400   # duplicates appear at realistic volume
     assert {e["event_type"] for e in events} >= {"order_placed", "order_delivered"}
+
+
+def test_order_ids_are_unique_across_runs():
+    from streaming.events import run_id_prefix
+
+    a = run_id_prefix(datetime(2026, 11, 29, 18, 40, tzinfo=timezone.utc))
+    b = run_id_prefix(datetime(2026, 11, 29, 18, 55, tzinfo=timezone.utc))
+    assert a != b and a == "LORD2611291840-"
+
+    def order_ids(prefix):
+        sim = OrderEventSimulator(seed=1, id_prefix=prefix, noise=NoiseConfig(0, 0, 0, 0, 0))
+        for i in range(5):
+            sim.new_order(T0 + timedelta(minutes=i))
+        return {e["order_id"] for e in drain(sim)}
+
+    ids_a, ids_b = order_ids(a), order_ids(b)
+    assert len(ids_a) == 5 and ids_a.isdisjoint(ids_b)

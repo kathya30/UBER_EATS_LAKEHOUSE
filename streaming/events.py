@@ -45,7 +45,10 @@ def iso(ts: datetime) -> str:
 
 
 class OrderEventSimulator:
-    def __init__(self, seed=None, noise: NoiseConfig = None):
+    def __init__(self, seed=None, noise: NoiseConfig = None, id_prefix: str = "LORD"):
+        # id_prefix must be unique per run (see run_id_prefix) - otherwise a second
+        # run reuses LORD0000001... and different orders collide on order_id downstream.
+        self.id_prefix = id_prefix
         self.rng = random.Random(seed)
         self.noise = noise or NoiseConfig()
         self._heap = []                 # (emit_time, seq, event)
@@ -67,7 +70,7 @@ class OrderEventSimulator:
         """Schedule every lifecycle event for one new order."""
         rng = self.rng
         self._order_no += 1
-        order_id = f"LORD{self._order_no:07d}"
+        order_id = f"{self.id_prefix}{self._order_no:07d}"
         base = {
             "order_id": order_id,
             "merchant_id": f"MERCH{rng.randint(1, NUM_MERCHANTS):05d}",
@@ -140,3 +143,9 @@ class OrderEventSimulator:
 
 def utcnow():
     return datetime.now(timezone.utc)
+
+
+def run_id_prefix(now=None):
+    """Unique-per-run order id prefix, e.g. LORD2611291840-  (UTC yymmddHHMM)."""
+    now = now or utcnow()
+    return f"LORD{now:%y%m%d%H%M}-"

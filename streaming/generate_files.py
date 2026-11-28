@@ -16,13 +16,13 @@ import argparse
 import json
 from datetime import timedelta
 
-from streaming.events import OrderEventSimulator, utcnow
+from streaming.events import OrderEventSimulator, run_id_prefix, utcnow
 from streaming.sinks import LocalSink, partition_key
 
 
 def generate(orders, hours, seed, start=None):
     """Return events in arrival order: list of (arrival_time, event_dict)."""
-    sim = OrderEventSimulator(seed=seed)
+    sim = OrderEventSimulator(seed=seed, id_prefix=run_id_prefix())
     start = start or (utcnow() - timedelta(hours=hours + 1))
     spacing = timedelta(hours=hours) / max(orders, 1)
     for i in range(orders):

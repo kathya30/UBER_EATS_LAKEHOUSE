@@ -14,11 +14,11 @@ import time
 from datetime import timedelta
 
 from streaming.config import DEFAULT_BOOTSTRAP, TOPIC
-from streaming.events import OrderEventSimulator, utcnow
+from streaming.events import OrderEventSimulator, run_id_prefix, utcnow
 
 
 def run(args, send):
-    sim = OrderEventSimulator(seed=args.seed)
+    sim = OrderEventSimulator(seed=args.seed, id_prefix=run_id_prefix())
     sim_start = utcnow()
     real_start = time.monotonic()
     rate_per_sim_sec = args.orders_per_min / 60.0

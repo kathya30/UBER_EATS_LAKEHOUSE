@@ -139,7 +139,7 @@ If you chose the fallback, run the `aws s3 sync` + `databricks fs cp` commands f
 | `06_gold_order_sla` | – | `fact_order_sla` rows, % SLA met, `order_sla_dq_failures` |
 
 ### Step 6 — prove incremental behaviour (this is the interview story)
-Run another producer batch (Step 4), run the consumer, re-run 04 → 05 → 06. Then confirm:
+Run another producer batch (Step 4; each run gets unique order ids, so batches never collide), run the consumer, re-run 04 → 05 → 06. Then confirm:
 * bronze grows only by the new files (Auto Loader checkpoint),
 * silver doesn't re-add old events (dedup state + idempotent writes),
 * `fact_order_sla` has no duplicate `order_id`:

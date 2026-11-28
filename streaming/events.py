@@ -54,6 +54,7 @@ class OrderEventSimulator:
         self._heap = []                 # (emit_time, seq, event)
         self._seq = itertools.count()
         self._order_no = 0
+        self.latest_event_time = None   # newest event_time scheduled so far (datetime)
 
     # ---------------------------------------------------------------- helpers
     def _uuid(self):
@@ -97,6 +98,8 @@ class OrderEventSimulator:
 
         courier_id = f"COUR{rng.randint(1, NUM_COURIERS):05d}"
         for event_type, event_time in stages:
+            if self.latest_event_time is None or event_time > self.latest_event_time:
+                self.latest_event_time = event_time
             event = dict(base)
             event["event_id"] = self._uuid()
             event["event_type"] = event_type

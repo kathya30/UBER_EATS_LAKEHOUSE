@@ -12,3 +12,4 @@ local_s3/
 .env
 *.pem
 .aws/
+.producer_state.json

@@ -132,3 +132,32 @@ def test_order_ids_are_unique_across_runs():
 
     ids_a, ids_b = order_ids(a), order_ids(b)
     assert len(ids_a) == 5 and ids_a.isdisjoint(ids_b)
+
+
+def test_producer_event_time_never_goes_backwards_between_runs(tmp_path):
+    import json
+    from streaming.events import iso
+    from streaming.producer import load_start_time, save_end_time
+
+    state = str(tmp_path / "state.json")
+    now = datetime(2026, 11, 29, 19, 0, tzinfo=timezone.utc)
+
+    assert load_start_time(state, now) == now                      # no state yet -> start now
+
+    last = datetime(2026, 11, 29, 20, 41, tzinfo=timezone.utc)     # previous run ended in the "future"
+    save_end_time(state, last)
+    assert load_start_time(state, now) == last + timedelta(seconds=1)   # must continue after it
+
+    much_later = datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc)
+    assert load_start_time(state, much_later) == much_later        # real time already past it
+
+    (tmp_path / "bad.json").write_text("not json")
+    assert load_start_time(str(tmp_path / "bad.json"), now) == now  # corrupt state is ignored
+
+
+def test_simulator_tracks_latest_event_time():
+    sim = OrderEventSimulator(seed=1, noise=NoiseConfig(0, 0, 0, 0, 0))
+    sim.new_order(T0)
+    latest = max(datetime.fromisoformat(e["event_time"].replace("Z", "+00:00")) for e in drain(sim))
+    from streaming.events import iso
+    assert iso(sim.latest_event_time) == iso(latest)   # event_time strings are millisecond-precision

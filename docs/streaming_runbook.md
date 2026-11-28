@@ -170,6 +170,22 @@ dbutils.fs.rm("/Volumes/uber_eats_lakehouse/bronze/landing/_checkpoints/silver_o
 ```
 To reset Kafka: `docker compose -f streaming/docker-compose.yml down -v`.
 
+## Re-processing silver and gold only (keeps bronze)
+If silver/gold were built from bad input, bronze can stay as it is. Drop the derived tables and the silver
+checkpoint, then re-run 05 and 06:
+```python
+for t in ["silver.order_events", "silver.order_events_quarantine",
+          "gold.fact_order_sla", "gold.order_sla_dq_failures", "gold.agg_sla_by_hour_city"]:
+    spark.sql(f"DROP TABLE IF EXISTS uber_eats_lakehouse.{t}")
+dbutils.fs.rm("/Volumes/uber_eats_lakehouse/bronze/landing/_checkpoints/silver_order_events", True)
+```
+
+## Why the producer remembers its last event time
+`--speed 30` makes the simulated clock run ahead of the wall clock. Without memory, a second run starts
+*before* the first run's newest event, and the silver watermark (15 min) drops those events as too late.
+The producer therefore writes `.producer_state.json` and continues from just after the previous run's
+newest `event_time`. The reconciliation query in notebook 05 (`unaccounted`) is what exposes this.
+
 ## Troubleshooting
 | Symptom | Likely cause / fix |
 |---|---|

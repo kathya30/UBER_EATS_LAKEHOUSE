@@ -112,6 +112,16 @@ python -m streaming.producer --orders-per-min 30 --duration-min 1 --speed 30 --s
 You should see files appear under `local_s3/order_events/dt=…/hour=…/`. Stop the consumer with Ctrl+C
 (it flushes what it has). If this works, Kafka + producer + consumer are good.
 
+### Shortcut — no Docker, Kafka or AWS needed
+If Docker or AWS is blocking you, generate the same files directly and go straight to the Databricks notebooks:
+```powershell
+python -m streaming.generate_files --orders 400 --hours 6 --seed 7
+```
+This writes `local_s3/order_events/dt=…/hour=…/*.json` (about 2,000 events, including duplicates, late events and bad records). Upload the `order_events` folder into the Volume
+`uber_eats_lakehouse → bronze → landing` (Catalog → the volume → Upload), so the path is
+`/Volumes/uber_eats_lakehouse/bronze/landing/order_events/dt=…/…`, then run notebooks 04 (`source = volume`), 05 and 06.
+Kafka and S3 can be added afterwards; the notebooks do not change.
+
 ### Step 4 — real run into S3
 ```powershell
 python -m streaming.consumer --sink s3 --bucket YOUR-BUCKET-NAME --flush-seconds 20

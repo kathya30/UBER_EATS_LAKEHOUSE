@@ -15,8 +15,15 @@ WATERMARK_DELAY = "15 minutes"  # must exceed max lateness (10) + max dup delay 
 
 # --------------------------------------------------------------------- silver
 def add_event_ts(df):
-    """Parse the raw ISO-8601 string into a timestamp used for watermarking."""
-    return df.withColumn("event_ts", F.to_timestamp("event_time"))
+    """
+    Parse the raw ISO-8601 string into a timestamp used for watermarking.
+
+    try_to_timestamp returns NULL for malformed input. Plain to_timestamp
+    raises an error under ANSI mode (the default in Spark 4 and on Databricks
+    Serverless), which would crash the whole stream on one bad record instead
+    of quarantining it.
+    """
+    return df.withColumn("event_ts", F.expr("try_to_timestamp(event_time)"))
 
 
 def dedupe_events(df, delay=WATERMARK_DELAY):

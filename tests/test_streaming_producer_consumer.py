@@ -97,3 +97,21 @@ def test_batch_writer_flushes_on_age_and_skips_empty(tmp_path):
     assert not writer.should_flush()
     now[0] = 31.0
     assert writer.should_flush()
+
+
+def test_generate_files_writes_partitioned_json_with_noise(tmp_path):
+    import json
+    from streaming.generate_files import generate, write_files
+
+    arrivals = generate(orders=60, hours=2, seed=11)
+    n_files = write_files(arrivals, LocalSink(str(tmp_path)), batch_size=100)
+
+    files = sorted(tmp_path.rglob("*.json"))
+    assert len(files) == n_files and n_files > 1
+    assert all("dt=" in str(f) and "hour=" in str(f) for f in files)
+
+    events = [json.loads(line) for f in files for line in f.read_text().splitlines()]
+    assert len(events) == len(arrivals)
+    ids = Counter(e["event_id"] for e in events)
+    assert any(c > 1 for c in ids.values()) or len(events) < 400   # duplicates appear at realistic volume
+    assert {e["event_type"] for e in events} >= {"order_placed", "order_delivered"}

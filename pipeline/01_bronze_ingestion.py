@@ -62,7 +62,13 @@ def ingest_entity_batch(entity_name, table_name):
     For small, fully-overwritten reference data (locations, cuisine categories)
     a plain batch read + overwrite is simpler and more correct than streaming.
     """
-    source_path = f"{LANDING_BASE}/{entity_name}"
+    # Reference data ships as a single file (locations.csv) but may also be uploaded as a folder
+    # (locations/locations.csv) - accept both layouts.
+    import os
+    candidates = [f"{LANDING_BASE}/{entity_name}.csv", f"{LANDING_BASE}/{entity_name}"]
+    source_path = next((c for c in candidates if os.path.exists(c)), None)
+    if source_path is None:
+        raise FileNotFoundError(f"Upload {entity_name}.csv into {LANDING_BASE}/ . Looked for: {candidates}")
     target_table = f"{catalog}.bronze.{table_name}"
 
     df = (

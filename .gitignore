@@ -18,3 +18,7 @@ local_s3/
 dbt/target/
 dbt/dbt_packages/
 dbt/logs/
+
+# airflow
+orchestration/.env
+dbt/.user.yml

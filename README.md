@@ -86,6 +86,13 @@ close-the-old-row behaviour can be demonstrated end to end.
 order time) using `dbt-databricks` on a serverless SQL warehouse. 22 tests cover keys, accepted values, referential
 integrity and SCD2/rate invariants; CI validates the project with `dbt parse`. See `dbt/README.md`.
 
+## Orchestration (Airflow in Docker)
+
+`orchestration/` runs the platform end to end with one DAG, `uber_eats_daily_pipeline`:
+Databricks batch job (bronze -> SCD2 silver -> gold) -> Databricks streaming job (Auto Loader -> silver events -> SLA gold)
+-> `dbt build` (models + 22 tests). Databricks does the processing; Airflow schedules, orders, retries and fails the run
+if a dbt test fails. CI validates the DAG on every push. See `orchestration/README.md`.
+
 ## Repository layout
 
 ```

@@ -43,9 +43,24 @@ jobs:
           DATABRICKS_TOKEN: placeholder
         run: dbt parse --profiles-dir .
 
+  airflow-dag:
+    name: Validate Airflow DAG (imports, task order, retries)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Airflow with official constraints
+        run: |
+          pip install pytest "apache-airflow==2.10.5" apache-airflow-providers-databricks \
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-2.10.5/constraints-3.11.txt"
+      - name: DAG tests
+        run: AIRFLOW_HOME=/tmp/airflow pytest tests/test_airflow_dag.py -v
+
   deploy-dev:
     name: Deploy bundle to dev
-    needs: [test, dbt-parse]
+    needs: [test, dbt-parse, airflow-dag]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:

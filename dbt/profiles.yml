@@ -13,3 +13,12 @@ uber_eats_lakehouse:
       http_path: "{{ env_var('DATABRICKS_HTTP_PATH') }}"
       token: "{{ env_var('DATABRICKS_TOKEN') }}"
       threads: 4
+    # Browser login (no token to manage): dbt build --profiles-dir . --target dev_oauth
+    dev_oauth:
+      type: databricks
+      catalog: uber_eats_lakehouse
+      schema: analytics
+      host: "{{ env_var('DATABRICKS_HOST') }}"
+      http_path: "{{ env_var('DATABRICKS_HTTP_PATH') }}"
+      auth_type: oauth
+      threads: 4

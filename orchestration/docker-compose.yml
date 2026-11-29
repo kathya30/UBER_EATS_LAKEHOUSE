@@ -1,0 +1,18 @@
+# Single-container Airflow ("standalone": scheduler + webserver + SQLite). Good for a laptop / portfolio demo.
+# Credentials are read from airflow/.env (git-ignored) - see .env.example.
+services:
+  airflow:
+    build: .
+    container_name: uber-eats-airflow
+    command: standalone
+    ports:
+      - "8080:8080"
+    env_file: .env
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+      # Airflow connection "databricks_default", built from .env so no secret lives in the image or in git
+      AIRFLOW_CONN_DATABRICKS_DEFAULT: '{"conn_type":"databricks","host":"https://${DATABRICKS_HOST}","password":"${DATABRICKS_TOKEN}"}'
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ../dbt:/opt/airflow/dbt

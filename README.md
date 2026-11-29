@@ -80,6 +80,12 @@ time of the order** — a real signal that would be lost with a naive
 `data_generator/generate_extra_snapshot.py` creates a next-day snapshot with a few deliberate changes, so the
 close-the-old-row behaviour can be demonstrated end to end.
 
+## dbt analytics layer
+
+`dbt/` builds tested marts on top of the gold tables (merchant SLA scorecard, daily city KPIs, merchant status at
+order time) using `dbt-databricks` on a serverless SQL warehouse. 22 tests cover keys, accepted values, referential
+integrity and SCD2/rate invariants; CI validates the project with `dbt parse`. See `dbt/README.md`.
+
 ## Repository layout
 
 ```

@@ -26,9 +26,26 @@ jobs:
         run: |
           PYTHONPATH=. pytest tests/ -v
 
+  dbt-parse:
+    name: Validate dbt project (parse, no warehouse needed)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r dbt/requirements.txt
+      - name: dbt parse
+        working-directory: dbt
+        env:
+          DATABRICKS_HOST: example.cloud.databricks.com
+          DATABRICKS_HTTP_PATH: /sql/1.0/warehouses/placeholder
+          DATABRICKS_TOKEN: placeholder
+        run: dbt parse --profiles-dir .
+
   deploy-dev:
     name: Deploy bundle to dev
-    needs: test
+    needs: [test, dbt-parse]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:

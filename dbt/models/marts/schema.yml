@@ -1,0 +1,24 @@
+version: 2
+
+models:
+  - name: mart_merchant_sla_scorecard
+    description: One row per merchant with cancellation and delivery-SLA metrics (delivered orders only for SLA).
+    columns:
+      - name: merchant_id
+        data_tests: [unique, not_null]
+      - name: orders_placed
+        data_tests: [not_null]
+
+  - name: mart_city_daily_kpis
+    description: One row per (placed_date, city).
+    columns:
+      - name: placed_date
+        data_tests: [not_null]
+      - name: city
+        data_tests: [not_null]
+
+  - name: mart_merchant_status_impact
+    description: Batch orders by merchant status at order time (SCD2 as-of join result).
+    columns:
+      - name: merchant_status_at_order_time
+        data_tests: [unique, not_null]

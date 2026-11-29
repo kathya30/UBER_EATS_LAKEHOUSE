@@ -1,0 +1,26 @@
+version: 2
+
+models:
+  - name: stg_order_sla
+    description: Streamed orders, one row per order_id.
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+      - name: merchant_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_merchants_current')
+                field: merchant_id
+      - name: order_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Delivered', 'Cancelled', 'In Progress']
+
+  - name: stg_merchants_current
+    description: Current (open) version of each merchant.
+    columns:
+      - name: merchant_id
+        data_tests: [unique, not_null]

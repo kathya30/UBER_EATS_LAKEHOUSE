@@ -1,0 +1,19 @@
+name: uber_eats_lakehouse
+version: "1.0.0"
+config-version: 2
+profile: uber_eats_lakehouse
+
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  uber_eats_lakehouse:
+    staging:
+      +materialized: view
+      +schema: staging
+    marts:
+      +materialized: table
+      +schema: marts

@@ -1,0 +1,25 @@
+version: 2
+
+sources:
+  - name: gold
+    description: Gold tables written by the Databricks notebooks (03 batch star schema, 06 streaming SLA).
+    database: uber_eats_lakehouse
+    schema: gold
+    tables:
+      - name: fact_order_sla
+        description: One row per streamed order, rebuilt from its events (notebook 06, Delta MERGE).
+        columns:
+          - name: order_id
+            data_tests: [not_null, unique]
+      - name: fact_orders
+        description: Batch orders joined to the merchant version valid on the order date (SCD2 as-of join).
+        columns:
+          - name: order_id
+            data_tests: [not_null]
+      - name: dim_merchant
+        description: SCD Type 2 merchant dimension.
+        columns:
+          - name: merchant_id
+            data_tests: [not_null]
+          - name: effective_start_date
+            data_tests: [not_null]

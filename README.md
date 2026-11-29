@@ -5,7 +5,7 @@ synthetic Uber Eats-style marketplace dataset (orders, payments, merchants,
 couriers, refunds, delivery SLA events, and support tickets) through a
 governed medallion architecture with SCD Type 2 history tracking, native
 data quality checks, and CI/CD-based deployment. A **real-time streaming
-layer** (Kafka → S3 → Auto Loader → watermarked dedup → SLA gold table) sits
+layer** (Kafka → landing zone → Auto Loader → watermarked dedup → SLA gold table) sits
 alongside the batch pipeline.
 
 ## Architecture
@@ -31,7 +31,8 @@ raw_data/ (synthetic source files)
 ### Streaming layer (order lifecycle events)
 
 ```
-Python producer ─► Kafka (Docker, KRaft) ─► consumer ─► S3 (JSON, dt=/hour= partitions)
+Python producer ─► Kafka (Docker, KRaft) ─► consumer ─► landing zone (JSON, dt=/hour= partitions;
+                                                          Unity Catalog Volume today, S3 sink supported)
                                                               │
                          Auto Loader (Structured Streaming)  ◄┘
                                    ▼
@@ -42,12 +43,32 @@ Python producer ─► Kafka (Docker, KRaft) ─► consumer ─► S3 (JSON, dt
    gold.fact_order_sla · gold.agg_sla_by_hour_city · gold.order_sla_dq_failures
 ```
 
+## Results (from the notebook outputs)
+
+Streaming layer, three incremental producer/consumer batches through Kafka (Docker):
+
+| Metric | Value |
+|---|---|
+| Events ingested to bronze | 10,313 |
+| Duplicates removed (~2.9%) | 302 |
+| Quarantined (bad records) | 101 |
+| Unreconciled events (bronze distinct = silver + quarantine + dropped) | 0 |
+| Orders in `gold.fact_order_sla` (no duplicate `order_id`) | 2,054 |
+| SLA met (45-minute target) / average delivery time | 84.9% / 36.1 min |
+| dbt build (3 marts + views, 22 tests) | 27 / 27 passing |
+
+SCD2 check: after a demo snapshot with 8 merchant, 5 courier and 6 customer changes, notebook 02 inserted and
+closed exactly those versions (one current row per key, no gaps or overlaps); a re-run changed nothing.
+
+Landing zone: the pipeline reads from a Unity Catalog Volume. The consumer also has an S3 sink and notebook 04
+has an `s3` source mode, but the S3 path has not been exercised end to end yet.
+
 ## Tech stack
 
 Databricks, Databricks Serverless Compute, Unity Catalog, Unity Catalog
 Volumes, Delta Lake, Auto Loader, Medallion Architecture, PySpark, Spark SQL,
 Structured Streaming (watermarks, stateful dedup, foreachBatch), Apache Kafka,
-Docker, AWS S3, SCD Type 2 (window-function versioning), Delta MERGE
+Docker, SCD Type 2 (window-function versioning), Delta MERGE
 (incremental SLA fact), Star Schema Data Modeling, Liquid Clustering,
 Predictive Optimization, Databricks Workflows, Databricks Asset Bundles,
 GitHub Actions, pytest.
@@ -88,7 +109,7 @@ integrity and SCD2/rate invariants; CI validates the project with `dbt parse`. S
 
 ## Orchestration (Airflow in Docker)
 
-`orchestration/` runs the platform end to end with one DAG, `uber_eats_daily_pipeline`:
+`orchestration/` defines the end-to-end run as one DAG, `uber_eats_daily_pipeline`:
 Databricks batch job (bronze -> SCD2 silver -> gold) -> Databricks streaming job (Auto Loader -> silver events -> SLA gold)
 -> `dbt build` (models + 22 tests). Databricks does the processing; Airflow schedules, orders, retries and fails the run
 if a dbt test fails. CI validates the DAG on every push. See `orchestration/README.md`.
@@ -97,7 +118,7 @@ if a dbt test fails. CI validates the DAG on every push. See `orchestration/READ
 
 ```
 data_generator/     synthetic batch data generation scripts
-streaming/           Kafka docker-compose, order-event producer, consumer -> S3
+streaming/           Kafka docker-compose, order-event producer, consumer -> landing zone (S3 or local/Volume)
 pipeline/            batch notebooks 01-03 + streaming notebooks 04-06
 resources/           Databricks Asset Bundle job definitions (batch + streaming)
 src/                 shared, testable PySpark modules (dq_utils, event_utils)
@@ -113,13 +134,13 @@ Native DQ checks are applied to orders and payments in the Silver layer.
 Records failing any check (negative amounts, missing foreign keys, invalid
 status values) are routed to `*_quarantine` tables instead of silently
 breaking downstream Gold tables. The check logic itself lives in
-`src/dq_utils.py` as plain, testable functions — covered by 7 pytest unit
-tests that run on every push via GitHub Actions.
+`src/dq_utils.py` as plain, testable functions — covered by the project's pytest
+suite (37 tests) that runs on every push via GitHub Actions.
 
 ## Streaming design decisions
 
 * **At-least-once delivery, exactly-once results.** The consumer commits Kafka offsets only after a
-  file is written to S3, so a crash can re-deliver a batch (duplicates). Silver removes them by
+  file is written to the landing zone, so a crash can re-deliver a batch (duplicates). Silver removes them by
   `event_id`, and its Delta writes carry `txnAppId`/`txnVersion` so retried micro-batches are not
   applied twice.
 * **Bounded state with a watermark.** De-duplication keeps `event_id`s only for 15 minutes of event

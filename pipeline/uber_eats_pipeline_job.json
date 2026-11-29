@@ -85,7 +85,7 @@
     {
       "environment_key": "default_env",
       "spec": {
-        "client": "1",
+        "environment_version": "4",
         "dependencies": []
       }
     }

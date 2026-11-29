@@ -158,6 +158,26 @@ the successful job run, then commit and push.
 
 ---
 
+## Proving the SCD2 MERGE (10 minutes)
+1. Notebook 02 once (it now syncs with MERGE and prints a health table; every health column should be 0).
+   If you still have the *old* `dim_merchant/dim_courier/dim_customer` from the append-only version, they may already
+   contain two `is_current = true` rows for a key — the first MERGE run repairs that.
+2. On your computer, in the repo folder, with your raw CSVs in `raw_data/` (merchants/couriers/customers sub-folders):
+   ```powershell
+   python data_generator/generate_extra_snapshot.py --raw-dir .\raw_data
+   ```
+   Run it **once** — each run creates the next day (it prints which keys it changed).
+3. Upload the three new `*_2026-08-15.csv` files into the Volume `landing/raw_data/merchants|couriers|customers/`.
+4. Run notebook 01 (Auto Loader picks up only the new files), then notebook 02. The printed stats should show
+   `inserted` = number of changes and `closed_or_updated` = the same number.
+5. Check one changed key (use an id printed by the generator):
+   ```sql
+   SELECT merchant_id, status, rating, effective_start_date, effective_end_date, is_current
+   FROM uber_eats_lakehouse.silver.dim_merchant WHERE merchant_id = 'MERCH00001' ORDER BY effective_start_date;
+   ```
+   The old row must now have an end date and `is_current = false`; the new row is open and current.
+6. Run notebook 02 again: `inserted` and `closed_or_updated` must both be 0.
+
 ## Resetting and re-running from scratch
 Dropping the tables is not enough — Auto Loader and the silver stream remember what they processed in
 their checkpoints. In a notebook:

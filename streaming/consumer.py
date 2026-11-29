@@ -50,6 +50,22 @@ class BatchWriter:
         return n
 
 
+def safe_commit(consumer):
+    """
+    Commit offsets, tolerating 'nothing to commit'. On shutdown (Ctrl+C) every
+    message has usually already been written and committed, and Kafka then
+    raises _NO_OFFSET - that is not an error. Returns True if a commit happened.
+    """
+    try:
+        consumer.commit(asynchronous=False)
+        return True
+    except Exception as exc:  # confluent_kafka.KafkaException (imported lazily elsewhere)
+        err = exc.args[0] if exc.args else None
+        if err is not None and hasattr(err, "name") and err.name() == "_NO_OFFSET":
+            return False
+        raise
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--bootstrap", default=DEFAULT_BOOTSTRAP)
@@ -96,7 +112,7 @@ def main():
 
             if writer.should_flush():
                 total += writer.flush()
-                consumer.commit(asynchronous=False)   # commit only after a successful write
+                safe_commit(consumer)                  # commit only after a successful write
                 print(f"Flushed batch. Total events written: {total}")
 
             if args.idle_exit_seconds and time.monotonic() - last_msg > args.idle_exit_seconds:
@@ -105,7 +121,7 @@ def main():
         pass
     finally:
         total += writer.flush()
-        consumer.commit(asynchronous=False)
+        safe_commit(consumer)
         consumer.close()
         print(f"Stopped. Total events written: {total} in {writer.files_written} files.")
 

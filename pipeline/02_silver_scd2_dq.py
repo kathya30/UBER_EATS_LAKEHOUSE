@@ -13,114 +13,48 @@ catalog = dbutils.widgets.get("catalog")
 spark.sql(f"USE CATALOG {catalog}")
 
 from pyspark.sql import functions as F
-from delta.tables import DeltaTable
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Generic SCD Type 2 merge function
-# MAGIC One reusable function drives SCD2 logic for merchant, courier, and
-# MAGIC customer dimensions — the same MERGE pattern each time, parameterized
-# MAGIC by business key and the columns that define "has this record changed".
+# MAGIC ## SCD Type 2 dimensions (idempotent Delta MERGE)
+# MAGIC The logic lives in `src/scd2.py` so it is unit-tested in CI:
+# MAGIC 1. `build_versions` collapses daily snapshots into one row per *version* (null-safe change detection).
+# MAGIC 2. `sync_scd2_table` MERGEs those versions into the dimension: new versions are inserted and the
+# MAGIC    previous current row is **closed** (`effective_end_date` set, `is_current = false`).
+# MAGIC 3. `scd2_health_check` proves the table is sane: one current row per key, no gaps or overlaps.
+# MAGIC
+# MAGIC Re-running this notebook with no new snapshots changes nothing.
 
 # COMMAND ----------
 
-def scd2_merge(
-    source_df,
-    target_table,
-    business_key,
-    tracked_columns,
-    effective_date_col="snapshot_date",
-):
-    """
-    Applies SCD Type 2 logic: when a tracked column changes for a business
-    key, the old row is closed out (is_current=False, end_date set) and a
-    new row is inserted (is_current=True, end_date=NULL). Unchanged rows
-    are left alone. First-ever run creates the table with full history from
-    day 1 collapsed into change-only versions.
-    """
-    # Collapse the raw daily snapshots down to only the rows where something
-    # actually changed vs. the previous day for that business key - this is
-    # what SCD2 should store: one row per *version*, not one row per day.
-    from pyspark.sql.window import Window
+import sys, os
+_nb = dbutils.notebook.entry_point.getDbutils().notebook().getContext().notebookPath().get()
+sys.path.append("/Workspace" + os.path.dirname(os.path.dirname(_nb)))  # repo root, so `import src.*` works
 
-    w = Window.partitionBy(business_key).orderBy(effective_date_col)
-    change_expr = None
-    for col in tracked_columns:
-        prev = F.lag(col).over(w)
-        col_changed = (prev.isNotNull()) & (F.col(col) != prev)
-        change_expr = col_changed if change_expr is None else (change_expr | col_changed)
+from src.scd2 import build_versions, sync_scd2_table, scd2_health_check
 
-    versioned = (
-        source_df.withColumn("_row_num", F.row_number().over(w))
-        .withColumn("_changed", F.when(F.col("_row_num") == 1, F.lit(True)).otherwise(change_expr))
-        .filter(F.col("_changed") == True)  # noqa: E712 - keep only first row + actual change rows
-        .drop("_row_num", "_changed")
-    )
-
-    win_next = Window.partitionBy(business_key).orderBy(effective_date_col)
-    versioned = versioned.withColumn(
-        "effective_end_date",
-        F.lead(effective_date_col).over(win_next),
-    )
-    versioned = versioned.withColumn(
-        "is_current", F.col("effective_end_date").isNull()
-    ).withColumnRenamed(effective_date_col, "effective_start_date")
-
-    full_table_name = f"{catalog}.silver.{target_table}"
-
-    if not spark.catalog.tableExists(full_table_name):
-        versioned.write.format("delta").mode("overwrite").saveAsTable(full_table_name)
-        print(f"Created {full_table_name} with {versioned.count()} versioned rows")
-        return
-
-    # Table exists: merge in only rows newer than what's already there
-    existing_max_date = spark.table(full_table_name).agg(
-        F.max("effective_start_date")
-    ).collect()[0][0]
-
-    new_versions = versioned.filter(F.col("effective_start_date") > existing_max_date)
-    if new_versions.count() == 0:
-        print(f"{full_table_name}: no new versions to merge")
-        return
-
-    new_versions.write.format("delta").mode("append").saveAsTable(full_table_name)
-    print(f"Appended {new_versions.count()} new version rows to {full_table_name}")
+SCD2_DIMS = [
+    # (bronze table, silver table, business key, tracked columns)
+    ("raw_merchants", "dim_merchant", "merchant_id", ["status", "rating", "location_id"]),
+    ("raw_couriers",  "dim_courier",  "courier_id",  ["status", "vehicle_type"]),
+    ("raw_customers", "dim_customer", "customer_id", ["tier", "city", "state"]),
+]
 
 # COMMAND ----------
 
-# MAGIC %md
-# MAGIC ## Build SCD2 dimensions
+results = []
+for bronze, silver, key, tracked in SCD2_DIMS:
+    versions = build_versions(spark.table(f"{catalog}.bronze.{bronze}"), key, tracked)
+    full = f"{catalog}.silver.{silver}"
+    stats = sync_scd2_table(spark, versions, full, key)
+    health = scd2_health_check(spark, full, key)
+    results.append({"table": silver, **stats, **health})
+    print(silver, stats, health)
 
-# COMMAND ----------
-
-merchants_src = spark.table(f"{catalog}.bronze.raw_merchants")
-scd2_merge(
-    merchants_src,
-    target_table="dim_merchant",
-    business_key="merchant_id",
-    tracked_columns=["status", "rating", "location_id"],
-)
-
-# COMMAND ----------
-
-couriers_src = spark.table(f"{catalog}.bronze.raw_couriers")
-scd2_merge(
-    couriers_src,
-    target_table="dim_courier",
-    business_key="courier_id",
-    tracked_columns=["status", "vehicle_type"],
-)
-
-# COMMAND ----------
-
-customers_src = spark.table(f"{catalog}.bronze.raw_customers")
-scd2_merge(
-    customers_src,
-    target_table="dim_customer",
-    business_key="customer_id",
-    tracked_columns=["tier", "city", "state"],
-)
+display(spark.createDataFrame(results))
+bad = [r for r in results if r["keys_with_multiple_current"] or r["keys_with_no_current"] or r["gaps_or_overlaps"]]
+assert not bad, f"SCD2 invariants violated: {bad}"
 
 # COMMAND ----------
 

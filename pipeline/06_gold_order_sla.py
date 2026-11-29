@@ -124,7 +124,7 @@ agg.write.format("delta").mode("overwrite").option("overwriteSchema", "true").sa
 display(spark.sql(f"""
     SELECT order_status, COUNT(*) AS orders,
            ROUND(AVG(minutes_to_deliver), 1) AS avg_minutes,
-           ROUND(100 * AVG(CASE WHEN sla_met THEN 1 ELSE 0 END), 1) AS pct_sla_met
+           ROUND(100 * AVG(CASE WHEN order_status = 'Delivered' THEN CASE WHEN sla_met THEN 1 ELSE 0 END END), 1) AS pct_sla_met  -- NULL for non-delivered statuses
     FROM {FACT} GROUP BY order_status
 """))
 display(spark.sql(f"SELECT explode(_dq_failures) AS failed_check, COUNT(*) AS n FROM {FAILURES} GROUP BY 1"))

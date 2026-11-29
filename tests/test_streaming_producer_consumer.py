@@ -1,4 +1,5 @@
 """Tests for the Kafka-side code that needs no Kafka: simulator, partitioning, batching."""
+import pytest
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
@@ -161,3 +162,29 @@ def test_simulator_tracks_latest_event_time():
     latest = max(datetime.fromisoformat(e["event_time"].replace("Z", "+00:00")) for e in drain(sim))
     from streaming.events import iso
     assert iso(sim.latest_event_time) == iso(latest)   # event_time strings are millisecond-precision
+
+
+def test_safe_commit_tolerates_nothing_to_commit_but_not_real_errors():
+    from streaming.consumer import safe_commit
+
+    class FakeErr:
+        def __init__(self, name):
+            self._name = name
+
+        def name(self):
+            return self._name
+
+    class FakeConsumer:
+        def __init__(self, exc=None):
+            self.exc, self.commits = exc, 0
+
+        def commit(self, asynchronous=False):
+            if self.exc:
+                raise self.exc
+            self.commits += 1
+
+    ok = FakeConsumer()
+    assert safe_commit(ok) is True and ok.commits == 1
+    assert safe_commit(FakeConsumer(Exception(FakeErr("_NO_OFFSET")))) is False
+    with pytest.raises(Exception):
+        safe_commit(FakeConsumer(Exception(FakeErr("_TRANSPORT"))))

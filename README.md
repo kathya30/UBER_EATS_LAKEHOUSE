@@ -66,6 +66,20 @@ This means a merchant that got suspended on day 10 still correctly shows as
 time of the order** — a real signal that would be lost with a naive
 "join to current dimension state" approach.
 
+### How the SCD2 sync works (idempotent MERGE)
+
+`src/scd2.py` is split in two so the risky part is small and the rest is unit-tested in CI:
+
+* `build_versions` (pure PySpark, tested) collapses daily snapshots into one row per *version*. Change
+  detection is null-safe (`NULL -> 'x'` is a change, `NULL -> NULL` is not) and duplicate snapshot rows are ignored.
+* `sync_scd2_table` (Delta MERGE) matches on `(business key, effective_start_date)`: unseen versions are inserted
+  and the previous current row is closed (`effective_end_date` set, `is_current = false`). Re-running with no
+  new snapshots changes nothing.
+* `scd2_health_check` asserts after every run: one current row per key, no gaps, no overlaps.
+
+`data_generator/generate_extra_snapshot.py` creates a next-day snapshot with a few deliberate changes, so the
+close-the-old-row behaviour can be demonstrated end to end.
+
 ## Repository layout
 
 ```
